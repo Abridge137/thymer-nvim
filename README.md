@@ -51,6 +51,7 @@ content is never rewritten.
 | --- | --- |
 | edit a line (text, `**bold**`, `` `code` ``, `[link](url)`, `[[Title]]`) | `update_line_item`; `[[Title]]` is resolved to the note's id |
 | change the prefix (`- `, `1. `, `> `, `## `) | the item's type / heading level changes |
+| change a task's checkbox (`- [x]`, `- [/]`, …) | `set_task_status`, see *Tasks* |
 | add a line | a new item in that spot (first child under a heading or a less-indented list item) |
 | delete a line | the item is deleted (bottom-up; an item with remaining children is refused) |
 
@@ -66,6 +67,24 @@ Safety rails, in order:
 
 See [Limitations](#limitations) for what is refused and why.
 
+## Tasks
+
+Thymer tasks have ten statuses, not just done/open. Each one has its own
+character inside the checkbox, in the buffer:
+
+| Status | Marker | Status | Marker |
+| --- | --- | --- | --- |
+| none (open) | `- [ ]` | important | `- [!]` |
+| done | `- [x]` | discuss | `- [?]` |
+| started | `- [/]` | starred | `- [*]` |
+| canceled | `- [-]` | billable | `- [$]` |
+| blocked / waiting | `- [w]` | alert | `- [a]` |
+
+Change the character and `:w` to change the status. A new `- [x] text` line
+is created as a task and then marked done; turning a bullet into `- [x] text`
+converts it to a task. Editing only the text of a task never touches its
+status. A marker that is not in the table (`- [y] text`) is just bullet text.
+
 ## How notes are rendered
 
 Thymer's own markdown export (`get_record`) loses nesting and empties code
@@ -78,11 +97,10 @@ See [Limitations](#limitations) for what cannot be shown.
 
 **Editing: refused with a message, nothing is written**
 
-- Ticking or unticking a task. Thymer's `update_line_item` has no way to set the done state.
 - Moving an item by changing its indentation (a line replaced by different text *and* a different indent is treated as delete + add).
 - Editing or deleting code blocks, images, artifacts, tables, ASCII banners, link buttons, block references and queries.
 - Editing a line that holds icons, @mentions, dates or soft line breaks: markdown would lose them.
-- Creating code blocks, or tasks that are already completed.
+- Creating code blocks.
 - Renaming the note (the `# Title` line) or deleting that line.
 - Deleting an item while keeping its children (delete the children too).
 - `[[Title]]` links to a note that does not exist, or whose title matches more than one note.
@@ -121,4 +139,5 @@ Tests run against `tests/fake_mcp.py`, a fake of Thymer's MCP endpoint.
 3. [x] Open a note as a markdown buffer
 4. [x] Edit and save back to Thymer (`:w`)
 5. [ ] Follow `[[links]]` with `<CR>` / `gx`
-6. [ ] Toggle task checkboxes, move items (indentation), edit code blocks
+6. [x] Task statuses (done, started, canceled, …)
+7. [ ] Move items (indentation), edit code blocks

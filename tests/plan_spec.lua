@@ -174,10 +174,58 @@ describe("thymer.plan", function()
     local st, lines = fixture()
     local function errs(fn) return plan.plan(st, edited(lines, fn)).errors end
     assert.matches("title line", errs(function(l) l[1] = "# Renamed" end)[1])
-    assert.matches("checking or unchecking", errs(function(l) l[find(l, "todo")] = "- [x] todo" end)[1])
     assert.matches("indentation", errs(function(l) l[find(l, "- a")] = "  - a" end)[1])
     assert.matches("code blocks", errs(function(l) table.insert(l, #l + 1, "```lua") end)[1])
-    assert.matches("completed task", errs(function(l) table.insert(l, #l + 1, "- [x] done already") end)[1])
+  end)
+
+  it("renders every task status with its own checkbox character", function()
+    local items = {}
+    local statuses = { "none", "done", "started", "canceled", "blocked", "important", "discuss", "starred", "billable", "alert" }
+    for i, st in ipairs(statuses) do
+      local t = item("t" .. i, "task", st)
+      t.taskstatus = st
+      t.done = st == "done"
+      items[#items + 1] = t
+    end
+    assert.same({ "- [ ] none", "- [x] done", "- [/] started", "- [-] canceled", "- [w] blocked", "- [!] important", "- [?] discuss", "- [*] starred", "- [$] billable", "- [a] alert" },
+      render.render(items, {}))
+  end)
+
+  it("changes a task's status without touching its text", function()
+    local st, lines = fixture()
+    local p = plan.plan(st, edited(lines, function(l) l[find(l, "todo")] = "- [x] todo" end))
+    assert.same({}, p.errors)
+    assert.same({ { op = "status", guid = "t", status = "done", line = find(lines, "todo") } }, p.ops)
+  end)
+
+  it("editing a task's text keeps its status (no status op)", function()
+    local items = { item("t", "task", "work") }
+    items[1].taskstatus = "started"
+    local lines, map = render.render_map(items, {})
+    assert.equals("- [/] work", lines[1])
+    local p = plan.plan({ lines = lines, map = map, items = items, record = "REC" }, { "- [/] work harder" })
+    assert.equals(1, #p.ops)
+    assert.equals("update", p.ops[1].op)
+  end)
+
+  it("creates a new task and then sets its status", function()
+    local st, lines = fixture()
+    local p = plan.plan(st, edited(lines, function(l) table.insert(l, #l + 1, "- [!] urgent thing") end))
+    assert.same({}, p.errors)
+    assert.equals("create", p.ops[1].op)
+    assert.equals("task", p.ops[1].type)
+    assert.equals("urgent thing", p.ops[1].content)
+    assert.same({ op = "status", guid = p.ops[1].key, status = "important", line = p.ops[2].line }, p.ops[2])
+  end)
+
+  it("turning a bullet into a checked task changes the type, then sets the status", function()
+    local st, lines = fixture()
+    local p = plan.plan(st, edited(lines, function(l) l[find(l, "- a")] = "- [x] a" end))
+    assert.same({}, p.errors)
+    assert.equals("update", p.ops[1].op)
+    assert.equals("task", p.ops[1].type)
+    assert.equals("status", p.ops[2].op)
+    assert.equals("done", p.ops[2].status)
   end)
 
   it("allows editing a task that is already completed", function()
@@ -227,7 +275,9 @@ describe("thymer.plan", function()
 
   it("parses the line shapes it needs", function()
     local P = plan.parse
-    assert.same({ type = "task", content = "x", indent = 2, done = true }, P("  - [x] x"))
+    assert.same({ type = "task", content = "x", indent = 2, status = "done" }, P("  - [x] x"))
+    assert.equals("started", P("- [/] y").status)
+    assert.equals("ulist", P("- [y] not a status").type) -- unknown marker: plain bullet text
     assert.equals("ulist", P("- [x](https://a.dev)").type) -- a link, not a checkbox
     assert.equals("olist", P("12. twelve").type)
     assert.equals("quote", P("> q").type)

@@ -81,7 +81,7 @@ describe("thymer save", function()
     end)
     local n = save(buf)
     assert.matches("2 created", n.msg)
-    assert.same({ "heading:Arch", "ulist:see ", "ulist:brand new", "task:ship it", "ulist:b", "ulist:b1", "ulist:b2" }, texts())
+    assert.same({ "heading:Arch", "ulist:see ", "ulist:brand new", "task:ship it", "task:started one", "ulist:b", "ulist:b1", "ulist:b2" }, texts())
   end)
 
   it("deletes leaf lines, children before their parent", function()
@@ -94,19 +94,39 @@ describe("thymer save", function()
     assert.matches("2 deleted", n.msg)
     local order = vim.tbl_filter(function(c) return c.tool == "trash_line_item" end, calls())
     assert.same({ "b1", "b" }, { order[1].args.line_item, order[2].args.line_item })
-    assert.same({ "heading:Arch", "ulist:see ", "task:ship it" }, texts())
+    assert.same({ "heading:Arch", "ulist:see ", "task:ship it", "task:started one" }, texts())
   end)
 
   it("refuses unsupported edits and writes nothing", function()
     local buf = open_note()
     local before = writes()
-    set(buf, function(l) l[line_of(buf, "ship it")] = "- [ ] ship it" end) -- untick a task
+    set(buf, function(l) l[1] = "# Renamed title" end) -- renaming the note is not supported
     local n = save(buf)
     assert.equals(vim.log.levels.ERROR, n.level)
     assert.matches("nothing was written", n.msg)
-    assert.matches("checking or unchecking", n.msg)
+    assert.matches("title line is read.only", n.msg)
     assert.equals(before, writes())
     assert.is_true(vim.bo[buf].modified) -- your edit is still there
+  end)
+
+  it("changes task statuses and creates tasks with a status", function()
+    local buf = open_note()
+    set(buf, function(l)
+      l[line_of(buf, "started one")] = "- [x] started one" -- started -> done
+      l[line_of(buf, "ship it")] = "- [ ] ship it" -- done -> reopened
+      table.insert(l, #l + 1, "- [!] brand new urgent")
+    end)
+    local n = save(buf)
+    assert.matches("1 created, 0 deleted, 3 task status", n.msg)
+    local by = {}
+    for _, i in ipairs(state()) do by[i.text] = i end
+    assert.equals("done", by["started one"].taskstatus)
+    assert.equals("none", by["ship it"].taskstatus)
+    assert.equals("important", by["brand new urgent"].taskstatus)
+    assert.equals("task", by["brand new urgent"].type)
+    local st = vim.tbl_filter(function(c) return c.tool == "set_task_status" end, calls())
+    assert.equals(3, #st)
+    assert.is_truthy(line_of(buf, "- [!] brand new urgent")) -- the reloaded buffer shows the new status
   end)
 
   it("refuses to overwrite edits made in Thymer meanwhile, unless forced with :w!", function()

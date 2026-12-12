@@ -23,6 +23,9 @@ def fresh():
     add("h", "heading", "Arch", meta={"hsize": 2})
     add("l1", "ulist", "see ", "h", segs=[{"type": "text", "text": "see "}, {"type": "ref", "text": "R2"}])
     add("t1", "task", "ship it", "h", done=True)
+    DB["t1"]["taskstatus"] = "done"
+    add("t2", "task", "started one", "h")
+    DB["t2"]["taskstatus"] = "started"
     add("b", "ulist", "b", "h")
     add("b1", "ulist", "b1", "b")
 
@@ -126,6 +129,11 @@ class H(BaseHTTPRequestHandler):
                         "children": [], "meta_properties": {"hsize": a["heading_size"]} if "heading_size" in a else {},
                         "done": False, "segments": [{"type": "text", "text": a.get("content", "")}]}
             out = {"created": True, "guid": guid}
+        elif tool == "set_task_status":
+            it = DB[a["line_item"]]
+            it["taskstatus"] = a["status"]
+            it["done"] = a["status"] == "done"
+            out = {"guid": it["guid"], "updated": True, "status": a["status"]}
         elif tool == "trash_line_item":
             it = DB[a["line_item"]]
             if not it["children"]:  # like Thymer: a parent with children is silently kept

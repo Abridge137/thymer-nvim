@@ -82,7 +82,7 @@ end
 --- Run the operations in order, stopping at the first failure.
 --- cb(err, counts)
 local function apply(ops, st, cb)
-  local created, counts = {}, { update = 0, create = 0, delete = 0 }
+  local created, counts = {}, { update = 0, create = 0, delete = 0, status = 0 }
   local function guid_of(key)
     if type(key) == "string" and key:match("^new:") then
       return created[key]
@@ -115,6 +115,12 @@ local function apply(ops, st, cb)
         return cb("an earlier create did not return its guid", counts)
       end
       client.wcall("create_line_item", { record = st.record, type = op.type, content = op.content, heading_size = op.heading_size, parent = parent, after = after }, done)
+    elseif op.op == "status" then
+      local guid = guid_of(op.guid)
+      if not guid then
+        return cb("an earlier create did not return its guid", counts)
+      end
+      client.wcall("set_task_status", { line_item = guid, status = op.status }, done)
     else
       client.wcall("trash_line_item", { line_item = op.guid }, done)
     end
@@ -177,6 +183,9 @@ function M.save(buf, force)
         st.saving = false
         note.reload(buf, function(rerr)
           local summary = ("%d updated, %d created, %d deleted"):format(counts.update, counts.create, counts.delete)
+          if counts.status > 0 then
+            summary = summary .. (", %d task status"):format(counts.status)
+          end
           if aerr then
             say(("save stopped (%s). Applied so far: %s. Reloaded from Thymer; backup: %s"):format(aerr, summary, path), vim.log.levels.ERROR)
           elseif rerr then

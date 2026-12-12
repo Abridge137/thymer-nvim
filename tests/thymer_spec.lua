@@ -129,7 +129,7 @@ describe("thymer", function()
     wait_for(function() return vim.fn.bufnr("thymer://R1") ~= -1 end)
     local buf = vim.fn.bufnr("thymer://R1")
     wait_for(function() return #vim.api.nvim_buf_get_lines(buf, 0, -1, false) > 1 end)
-    assert.same({ "# Linux", "", "## Arch", "- see [[Intro Doc]]", "- [x] ship it", "- b", "  - b1" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+    assert.same({ "# Linux", "", "## Arch", "- see [[Intro Doc]]", "- [x] ship it", "- [/] started one", "- b", "  - b1" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
     assert.equals("markdown", vim.bo[buf].filetype)
     assert.equals("acwrite", vim.bo[buf].buftype) -- :w goes to Thymer, never to disk
     assert.is_true(vim.bo[buf].modifiable)

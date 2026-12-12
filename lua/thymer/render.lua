@@ -5,6 +5,8 @@
 --- own get_record returns loses that nesting, so we rebuild the tree here.
 local M = {}
 
+local tasks = require("thymer.tasks")
+
 local LIST_INDENT = { ulist = "  ", task = "  ", olist = "   " }
 
 --- Wrap `body` in markdown markers while keeping surrounding spaces outside
@@ -171,7 +173,7 @@ function M.render_map(items, opts)
     elseif t == "olist" then
       push(("%s%d. %s"):format(indent, n, text), it, true)
     elseif t == "task" then
-      push(indent .. (it.done and "- [x] " or "- [ ] ") .. text, it, true)
+      push(("%s- [%s] %s"):format(indent, tasks.char[tasks.of_item(it)] or " ", text), it, true)
     elseif t == "quote" then
       push(indent .. "> " .. text, it, true)
     elseif t == "block" or t == "ascii-banner" then

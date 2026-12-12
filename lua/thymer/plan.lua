@@ -6,6 +6,8 @@
 --- error and the whole save is refused before anything is sent.
 local M = {}
 
+local tasks = require("thymer.tasks")
+
 local LIST = { ulist = true, olist = true, task = true }
 
 --- Parse one buffer line into { type, content, indent, size?, done? }.
@@ -19,13 +21,13 @@ function M.parse(line)
   if body:match("^```") then
     return { type = "fence", content = body, indent = indent }
   end
-  local box, text = body:match("^[-*+]%s+%[([ xX])%]%s+(.*)$")
+  local box, text = body:match("^[-*+]%s+%[(.)%]%s+(.*)$")
   if not box then
-    box = body:match("^[-*+]%s+%[([ xX])%]$")
+    box = body:match("^[-*+]%s+%[(.)%]$")
     text = box and ""
   end
-  if box then
-    return { type = "task", content = text, indent = indent, done = box ~= " " }
+  if box and tasks.status[box] then
+    return { type = "task", content = text, indent = indent, status = tasks.status[box] }
   end
   local item = body:match("^[-*+]%s+(.*)$") or (body:match("^[-*+]$") and "")
   if item then
@@ -84,7 +86,7 @@ function M.plan(st, new_lines)
     by[it.guid] = it
   end
   local pa, pb, modified = align(orig, new_lines)
-  local errors, updates, creates, deletes = {}, {}, {}, {}
+  local errors, updates, creates, deletes, statuses = {}, {}, {}, {}, {}
   local function err(fmt, ...)
     errors[#errors + 1] = fmt:format(...)
   end
@@ -135,17 +137,20 @@ function M.plan(st, new_lines)
           err("line %d: code blocks cannot be created from the buffer", j)
         elseif was.indent ~= now.indent then
           err("line %d: moving items by changing indentation is not supported yet", j)
-        elseif was.done ~= now.done and now.type == "task" and was.type == "task" then
-          err("line %d: checking or unchecking tasks is not supported yet; do it in Thymer", j)
-        elseif now.type == "task" and now.done and not (was.type == "task" and was.done) then
-          err("line %d: turning a line into a completed task is not supported", j)
-        elseif was.type ~= now.type or was.content ~= now.content or was.size ~= now.size then
-          updates[#updates + 1] = {
-            op = "update", guid = info.guid, content = now.content,
-            type = was.type ~= now.type and now.type or nil,
-            heading_size = now.type == "heading" and now.size or nil,
-            line = j,
-          }
+        else
+          if was.type ~= now.type or was.content ~= now.content or was.size ~= now.size then
+            updates[#updates + 1] = {
+              op = "update", guid = info.guid, content = now.content,
+              type = was.type ~= now.type and now.type or nil,
+              heading_size = now.type == "heading" and now.size or nil,
+              line = j,
+            }
+          end
+          -- status of a task (or of a line that just became one)
+          local before = was.type == "task" and was.status or "none"
+          if now.type == "task" and now.status ~= before then
+            statuses[#statuses + 1] = { op = "status", guid = info.guid, status = now.status, line = j }
+          end
         end
       end
     end
@@ -207,8 +212,6 @@ function M.plan(st, new_lines)
       end
       if now.type == "fence" then
         err("line %d: code blocks cannot be created from the buffer", j)
-      elseif now.type == "task" and now.done then
-        err("line %d: creating a completed task is not supported; create it open and check it in Thymer", j)
       elseif pinfo and ninfo and pinfo.guid and pinfo.guid == ninfo.guid and not pinfo.editable then
         err("line %d: cannot insert inside a read-only item (code block, banner, table…)", j)
       else
@@ -239,6 +242,9 @@ function M.plan(st, new_lines)
           heading_size = now.type == "heading" and now.size or nil,
           parent = place.parent, after = place.after, line = j,
         }
+        if now.type == "task" and now.status ~= "none" then
+          statuses[#statuses + 1] = { op = "status", guid = key, status = now.status, line = j }
+        end
         nodes[key] = { key = key, type = now.type, parent = place.parent, indent = now.indent }
         last = nodes[key]
       end
@@ -253,6 +259,7 @@ function M.plan(st, new_lines)
   local ops = {}
   vim.list_extend(ops, updates)
   vim.list_extend(ops, creates)
+  vim.list_extend(ops, statuses)
   vim.list_extend(ops, deletes)
 
   -- wiki-links used by changed or new content, to be resolved before writing
