@@ -5,6 +5,42 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 SESSION = "fake-session-1"
 CALLS = []
 GEN = [1]
+RECORD = "R1"
+DB, ROOT, COUNTER = {}, [], [0]
+
+
+def fresh():
+    DB.clear()
+    ROOT.clear()
+    COUNTER[0] = 0
+
+    def add(guid, typ, text, parent=None, meta=None, segs=None, done=False):
+        DB[guid] = {"guid": guid, "type": typ, "text": text, "parent_guid": parent or RECORD, "children": [],
+                    "meta_properties": meta or {}, "done": done,
+                    "segments": segs if segs is not None else ([{"type": "text", "text": text}] if text else [])}
+        (DB[parent]["children"] if parent else ROOT).append(guid)
+
+    add("h", "heading", "Arch", meta={"hsize": 2})
+    add("l1", "ulist", "see ", "h", segs=[{"type": "text", "text": "see "}, {"type": "ref", "text": "R2"}])
+    add("t1", "task", "ship it", "h", done=True)
+    add("b", "ulist", "b", "h")
+    add("b1", "ulist", "b1", "b")
+
+
+def flat():
+    out = []
+
+    def walk(g):
+        out.append(json.loads(json.dumps(DB[g])))
+        for c in DB[g]["children"]:
+            walk(c)
+
+    for g in ROOT:
+        walk(g)
+    return out
+
+
+fresh()
 
 
 class H(BaseHTTPRequestHandler):
@@ -23,6 +59,15 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         global SESSION
+        if self.path == "/reset":
+            fresh()
+            CALLS.clear()
+            return self._send(200, {})
+        if self.path == "/touch":  # simulate an edit made in Thymer itself
+            DB["t1"]["text"] += "!"
+            return self._send(200, {})
+        if self.path == "/state":
+            return self._send(200, flat())
         if self.path == "/expire":  # test hook: invalidate the current session
             GEN[0] += 1
             SESSION = "fake-session-%d" % GEN[0]
@@ -45,6 +90,9 @@ class H(BaseHTTPRequestHandler):
             out = {"active_workspace_guid": "WS1"}
         elif tool == "list_collections":
             out = {"collections": [{"guid": "CJ", "name": "Journal"}, {"guid": "C1", "name": "Notes"}, {"guid": "C2", "name": "Books"}]}
+        elif tool == "search" and a.get("query") in ("Neovim", "Intro Doc"):
+            q = a["query"]
+            out = {"matching_records": [{"guid": "R3" if q == "Neovim" else "R2", "name": q, "collection_guid": "C1", "type": "document"}]}
         elif tool == "search":
             out = {
                 "matching_records": [{"guid": "R1", "name": "Linux", "collection_guid": "C1", "type": "document"}],
@@ -54,17 +102,39 @@ class H(BaseHTTPRequestHandler):
                 ],
             }
         elif tool == "get_line_items":
-            def it(guid, typ, text="", parent="REC", kids=(), meta=None, segs=None, done=False):
-                return {"guid": guid, "type": typ, "text": text, "parent_guid": parent, "children": list(kids),
-                        "meta_properties": meta or {}, "done": done,
-                        "segments": segs if segs is not None else ([{"type": "text", "text": text}] if text else [])}
-            out = {"record_name": "Linux", "items": [
-                it("h", "heading", "Arch", kids=["l1", "t1"], meta={"hsize": 2}),
-                it("l1", "ulist", "see ", parent="h", segs=[{"type": "text", "text": "see "}, {"type": "ref", "text": "R2"}]),
-                it("t1", "task", "ship it", parent="h", done=True),
-            ]}
+            out = {"record_name": "Linux", "items": flat()}
+        elif tool == "update_line_item":
+            it = DB[a["line_item"]]
+            if "content" in a:
+                it["text"] = a["content"]
+                it["segments"] = [{"type": "text", "text": a["content"]}]
+            if "type" in a:
+                it["type"] = a["type"]
+            if "heading_size" in a:
+                it["meta_properties"]["hsize"] = a["heading_size"]
+            out = {"guid": it["guid"], "updated": True}
+        elif tool == "create_line_item":
+            COUNTER[0] += 1
+            guid = "N%d" % COUNTER[0]
+            parent, after = a.get("parent"), a.get("after")
+            if after and not parent:
+                parent = DB[after]["parent_guid"] if DB[after]["parent_guid"] != RECORD else None
+            sibs = DB[parent]["children"] if parent else ROOT
+            idx = sibs.index(after) + 1 if after else 0
+            sibs.insert(idx, guid)
+            DB[guid] = {"guid": guid, "type": a["type"], "text": a.get("content", ""), "parent_guid": parent or RECORD,
+                        "children": [], "meta_properties": {"hsize": a["heading_size"]} if "heading_size" in a else {},
+                        "done": False, "segments": [{"type": "text", "text": a.get("content", "")}]}
+            out = {"created": True, "guid": guid}
+        elif tool == "trash_line_item":
+            it = DB[a["line_item"]]
+            if not it["children"]:  # like Thymer: a parent with children is silently kept
+                parent = it["parent_guid"]
+                (DB[parent]["children"] if parent in DB else ROOT).remove(it["guid"])
+                del DB[it["guid"]]
+            out = {"deleted": True, "guid": it["guid"]}
         elif tool == "get_record_properties":
-            titles = {"R1": "Linux", "R2": "Intro Doc"}
+            titles = {"R1": "Linux", "R2": "Intro Doc", "R3": "Neovim"}
             out = {"properties": {"Title": {"value": ["text", titles.get(a["record"], "?")]}}}
         elif tool == "create_record":
             out = {"guid": "NEW1", "title": a["title"]}

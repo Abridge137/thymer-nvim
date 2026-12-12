@@ -13,8 +13,14 @@ M.config = {
   on_select = function(record)
     require("thymer.note").open(record)
   end,
-  --- Optional: called with the record after :ThymerNew creates it.
-  on_created = nil,
+  --- Called with the record after :ThymerNew creates it. Default: open it.
+  on_created = function(record)
+    if record.guid then
+      require("thymer.note").open(record)
+    end
+  end,
+  --- Where pre-save backups of a note go. Default: stdpath("state")/thymer/backups
+  backup_dir = nil,
 }
 
 function M.setup(opts)
